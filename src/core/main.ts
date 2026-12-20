@@ -152,7 +152,13 @@ export async function transformMain(
     // expose filename during serve for devtools to pickup
     attachedProps.push([
       `__file`,
-      JSON.stringify(isProduction ? path.basename(filename) : filename),
+      JSON.stringify(
+        isProduction
+          ? path.basename(filename)
+          : devServer
+            ? filename
+            : normalizePath(path.relative(options.root, filename)),
+      ),
     ])
   }
 

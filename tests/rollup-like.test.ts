@@ -1,5 +1,11 @@
+import path from 'node:path'
 import process from 'node:process'
-import { rolldownBuild, rollupBuild, testFixtures } from '@sxzz/test-utils'
+import {
+  normalizePath,
+  rolldownBuild,
+  rollupBuild,
+  testFixtures,
+} from '@sxzz/test-utils'
 import ViteVue from '@vitejs/plugin-vue'
 import Oxc from 'unplugin-oxc/rollup'
 import { describe, expect } from 'vitest'
@@ -56,8 +62,9 @@ describe.each(['rollup', 'rolldown'] as const)('%s', async (bundler) => {
   await testFixtures(
     'tests/fixtures/*.{vue,js,ts}',
     async (args, id) => {
+      const root = process.cwd()
       const { unplugin, vite } = createPlugins({
-        root: process.cwd(),
+        root,
         compiler: vueCompiler,
         isProduction: args.isProduction,
       })
@@ -66,13 +73,15 @@ describe.each(['rollup', 'rolldown'] as const)('%s', async (bundler) => {
       // @vitejs/plugin-vue relies on Vite to resolve relative `src`,
       // so it can't build this fixture with plain Rollup/Rolldown
       if (!id.endsWith('sfc-src.vue')) {
-        const viteCode = await getCode(bundler, id, vite)
-        expect(viteCode).toBe(unpluginCode)
+        const relativeId = normalizePath(path.relative(root, id))
+        // @vitejs/plugin-vue emits an absolute `__file` without a dev server
+        const viteCode = (await getCode(bundler, id, vite)).replaceAll(
+          /(["'`]__file["'`]\s*,\s*)(["'`]).*?\2/g,
+          (_, prefix, quote) => `${prefix}${quote}${relativeId}${quote}`,
+        )
+        expect(unpluginCode).toBe(viteCode)
       }
-      return unpluginCode.replaceAll(
-        /(["']__file["']\s*,\s*['"]).*?(['"])/g,
-        (_, s1, s2) => `${s1}#FILE#${s2}`,
-      )
+      return unpluginCode
     },
     {
       params: [['isProduction', [true, false]]],

@@ -27,7 +27,7 @@ function _sfc_render(_ctx, _cache, $props, $setup, $data, $options) {
     )
   ])]);
 }
-var basic_default = /* @__PURE__ */ export_helper_default(_sfc_main, [["render", _sfc_render], ["__file", "#FILE#"]]);
+var basic_default = /* @__PURE__ */ export_helper_default(_sfc_main, [["render", _sfc_render], ["__file", "tests/fixtures/basic.vue"]]);
 export {
   basic_default as default
 };
@@ -129,7 +129,7 @@ var _sfc_main = {
     return __returned__;
   }
 };
-var reactivity_transform_default = /* @__PURE__ */ export_helper_default(_sfc_main, [["__file", "#FILE#"]]);
+var reactivity_transform_default = /* @__PURE__ */ export_helper_default(_sfc_main, [["__file", "tests/fixtures/reactivity-transform.vue"]]);
 export {
   reactivity_transform_default as default
 };
@@ -198,7 +198,7 @@ function _sfc_render(_ctx, _cache, $props, $setup, $data, $options) {
     )
   ])]);
 }
-var script_setup_default = /* @__PURE__ */ export_helper_default(_sfc_main, [["render", _sfc_render], ["__file", "#FILE#"]]);
+var script_setup_default = /* @__PURE__ */ export_helper_default(_sfc_main, [["render", _sfc_render], ["__file", "tests/fixtures/script-setup.vue"]]);
 export {
   script_setup_default as default
 };
@@ -289,7 +289,7 @@ function _sfc_render(_ctx, _cache, $props, $setup, $data, $options) {
     /* CACHED */
   )])]);
 }
-var script_setup_ts_default = /* @__PURE__ */ export_helper_default(_sfc_main, [["render", _sfc_render], ["__file", "#FILE#"]]);
+var script_setup_ts_default = /* @__PURE__ */ export_helper_default(_sfc_main, [["render", _sfc_render], ["__file", "tests/fixtures/script-setup-ts.vue"]]);
 export {
   script_setup_ts_default as default
 };
@@ -379,7 +379,7 @@ var export_helper_default = (sfc, props) => {
 
 // tests/fixtures/typescript.vue
 var _sfc_main = {};
-var typescript_default = /* @__PURE__ */ export_helper_default(_sfc_main, [["__file", "#FILE#"]]);
+var typescript_default = /* @__PURE__ */ export_helper_default(_sfc_main, [["__file", "tests/fixtures/typescript.vue"]]);
 export {
   typescript_default as default
 };
