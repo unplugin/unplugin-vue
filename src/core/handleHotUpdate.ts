@@ -18,6 +18,11 @@ import type { SFCBlock, SFCDescriptor } from 'vue/compiler-sfc'
 
 const debug = createDebug('vite:hmr')
 
+const typeQueryRE = /type=/
+const scriptTypeRE = /type=script/
+const scriptModuleRE = /type=script.*&lang\.\w+$/
+const templateTypeRE = /type=template/
+
 /**
  * Vite-specific HMR handling
  */
@@ -43,7 +48,7 @@ export async function handleHotUpdate(
     nonJsModules, // this plugin does not handle non-js modules
   )
   const mainModule = getMainModule(jsModules)
-  const templateModule = jsModules.find((m) => /type=template/.test(m.url))
+  const templateModule = jsModules.find((m) => templateTypeRE.test(m.url))
 
   // trigger resolveScript for descriptor so that we'll have the AST ready
   resolveScript('vite', descriptor, { ...options, ssr: false }, customElement)
@@ -326,7 +331,7 @@ function hasScriptChanged(prev: SFCDescriptor, next: SFCDescriptor): boolean {
 function getMainModule(jsModules: ModuleNode[]) {
   return (
     jsModules
-      .filter((m) => !/type=/.test(m.url) || /type=script/.test(m.url))
+      .filter((m) => !typeQueryRE.test(m.url) || scriptTypeRE.test(m.url))
       // #9341
       // We pick the module with the shortest URL in order to pick the module
       // with the lowest number of query parameters.
@@ -337,7 +342,7 @@ function getMainModule(jsModules: ModuleNode[]) {
 }
 
 function getScriptModule(jsModules: ModuleNode[]) {
-  return jsModules.find((m) => /type=script.*&lang\.\w+$/.test(m.url))
+  return jsModules.find((m) => scriptModuleRE.test(m.url))
 }
 
 export function handleTypeDepChange(

@@ -213,6 +213,11 @@ export type ResolvedOptions = Omit<Options, 'customElement'> &
     cssDevSourcemap: boolean
   }
 
+const customElementRE = /\.ce\.vue$/
+const vueRE = /\.vue$/
+const lightningcssPseudoWarningRE =
+  /\[lightningcss\] '(?:deep|slotted|global)' is not recognized as a valid pseudo-/
+
 function resolveOptions(rawOptions: Options): ResolvedOptions {
   const root = rawOptions.root ?? process.cwd()
   const isProduction =
@@ -225,12 +230,12 @@ function resolveOptions(rawOptions: Options): ResolvedOptions {
     ...rawOptions.features,
     customElement:
       (rawOptions.features?.customElement || rawOptions.customElement) ??
-      /\.ce\.vue$/,
+      customElementRE,
   }
 
   return {
     ...rawOptions,
-    include: rawOptions.include ?? /\.vue$/,
+    include: rawOptions.include ?? vueRE,
     isProduction,
     ssr: rawOptions.ssr ?? false,
     sourceMap: rawOptions.sourceMap ?? true,
@@ -364,11 +369,7 @@ export const plugin: UnpluginInstance<Options | undefined, false> =
           const _warn = config.logger.warn
           config.logger.warn = (...args) => {
             const msg = args[0]
-            if (
-              /\[lightningcss\] '(?:deep|slotted|global)' is not recognized as a valid pseudo-/.test(
-                msg,
-              )
-            ) {
+            if (lightningcssPseudoWarningRE.test(msg)) {
               return
             }
             _warn(...args)

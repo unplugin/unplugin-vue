@@ -1,7 +1,16 @@
 import { sxzz } from '@sxzz/eslint-config'
 
-export default sxzz({
-  baseline: {
-    ignoreFeatures: ['top-level-await'],
+export default sxzz(
+  {
+    baseline: {
+      ignoreFeatures: ['top-level-await'],
+    },
   },
-}).removeRules('unicorn/filename-case')
+  {
+    files: ['examples/**'],
+    rules: {
+      // the examples intentionally use the standard webpack ecosystem
+      'e18e/ban-dependencies': 'off',
+    },
+  },
+).removeRules('unicorn/filename-case')

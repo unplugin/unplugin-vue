@@ -20,7 +20,7 @@ import {
   resolveScript,
   scriptIdentifier,
 } from './script.ts'
-import { transformTemplateInMain } from './template.ts'
+import { transformTemplateInMain, tsLangRE } from './template.ts'
 import {
   createDescriptor,
   getDescriptor,
@@ -35,6 +35,8 @@ import type { SFCBlock, SFCDescriptor } from 'vue/compiler-sfc'
 
 const emptyScriptLangRE =
   /<script[^>]*\slang\s*=\s*["']?(tsx?)\b[^>]*?(?:\/>|>\s*<\/script\s*>)/
+const extensionRE = /\.(\w+)$/
+const queryRE = /\?.*$/
 
 export async function transformMain(
   code: string,
@@ -290,7 +292,7 @@ export async function transformMain(
 
   if (
     lang &&
-    /tsx?$/.test(lang) &&
+    tsLangRE.test(lang) &&
     !descriptor.script?.src // only normal script can have src
   ) {
     const { code, map } = await transformWithOxc(
@@ -525,7 +527,7 @@ function genCSSModulesCode(
   const styleVar = `style${index}`
   const exposedName = typeof moduleName === 'string' ? moduleName : '$style'
   // inject `.module` before extension so vite handles it as css module
-  const moduleRequest = request.replace(/\.(\w+)$/, '.module.$1')
+  const moduleRequest = request.replace(extensionRE, '.module.$1')
   return [
     `\nimport ${styleVar} from ${JSON.stringify(moduleRequest)}`,
     { [exposedName]: styleVar },
@@ -571,7 +573,7 @@ async function linkSrcToDescriptor(
       (await pluginContext.resolve(src, descriptor.filename))?.id || src
     // #1812 if the src points to a dep file, the resolved id may contain a
     // version query.
-    setSrcDescriptor(srcFile.replace(/\?.*$/, ''), descriptor, scoped)
+    setSrcDescriptor(srcFile.replace(queryRE, ''), descriptor, scoped)
   } else {
     // TODO: unplugin implements context.resolve()
     pluginContext.error(
@@ -608,10 +610,8 @@ function attrsToQuery(
   }
   if (langFallback || attrs.lang) {
     query +=
-      `lang` in attrs
-        ? forceLangFallback
-          ? `&lang.${langFallback}`
-          : `&lang.${attrs.lang}`
+      `lang` in attrs && !forceLangFallback
+        ? `&lang.${attrs.lang}`
         : `&lang.${langFallback}`
   }
   return query

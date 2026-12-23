@@ -10,6 +10,9 @@ import type {
   SFCTemplateCompileResults,
 } from 'vue/compiler-sfc'
 
+export const tsLangRE: RegExp = /tsx?$/
+const renderExportRE = /\nexport (function|const) (render|ssrRender)/
+
 function slash(path: string): string {
   return path.replaceAll('\\', '/')
 }
@@ -74,10 +77,7 @@ export function transformTemplateInMain(
   )
   return {
     ...result,
-    code: result.code.replace(
-      /\nexport (function|const) (render|ssrRender)/,
-      '\n$1 _sfc_$2',
-    ),
+    code: result.code.replace(renderExportRE, '\n$1 _sfc_$2'),
   }
 }
 
@@ -179,7 +179,11 @@ export function resolveTemplateCompilerOptions(
   const expressionPlugins: CompilerOptions['expressionPlugins'] =
     options.template?.compilerOptions?.expressionPlugins || []
   const lang = descriptor.scriptSetup?.lang || descriptor.script?.lang
-  if (lang && /tsx?$/.test(lang) && !expressionPlugins.includes('typescript')) {
+  if (
+    lang &&
+    tsLangRE.test(lang) &&
+    !expressionPlugins.includes('typescript')
+  ) {
     expressionPlugins.push('typescript')
   }
 
