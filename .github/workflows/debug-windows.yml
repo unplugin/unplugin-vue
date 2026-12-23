@@ -1,0 +1,20 @@
+name: Debug Farm on Windows
+on: pull_request
+permissions: {}
+jobs:
+  farm:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [plugin, plugin-no-dedupe, no-plugin, no-plugin-dedupe]
+    steps:
+      - uses: sxzz/workflows/setup-js@main
+      - run: pnpm build
+      - run: node debug.mjs ${{ matrix.variant }}
+        working-directory: examples/farm
+  vitest:
+    runs-on: windows-latest
+    steps:
+      - uses: sxzz/workflows/setup-js@main
+      - run: pnpm test
