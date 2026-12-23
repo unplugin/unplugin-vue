@@ -8,19 +8,19 @@
     "preview": "serve dist"
   },
   "dependencies": {
-    "vue": "^3.5.44"
+    "vue": "^3.5.48"
   },
   "devDependencies": {
-    "@swc/core": "^1.16.20",
+    "@swc/core": "^1.16.32",
     "@types/webpack": "^5.28.5",
     "css-loader": "^7.1.5",
     "html-webpack-plugin": "^5.6.8",
-    "serve": "^14.2.6",
+    "serve": "^14.2.8",
     "style-loader": "^4.0.0",
     "swc-loader": "^0.2.7",
     "unplugin-vue": "workspace:*",
-    "webpack": "^5.112.2",
-    "webpack-cli": "^7.2.3",
-    "webpack-dev-server": "^6.1.0"
+    "webpack": "^5.114.2",
+    "webpack-cli": "^7.3.3",
+    "webpack-dev-server": "^6.4.1"
   }
 }
