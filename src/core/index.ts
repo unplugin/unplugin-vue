@@ -11,6 +11,7 @@ import {
 import {
   createFilter,
   normalizePath,
+  type HmrContext,
   type ModuleNode,
   type ViteDevServer,
 } from 'vite'
@@ -462,25 +463,61 @@ export const plugin: UnpluginInstance<Options | undefined, false> =
         },
 
         updateModules: {
-          executor(ctx) {
-            options.value.devServer?.ws.send({
-              type: 'custom',
-              event: 'file-changed',
-              data: { file: normalizePath(ctx.file) },
-            })
-            if (options.value.compiler.invalidateTypeCache) {
-              options.value.compiler.invalidateTypeCache(ctx.file)
+          async executor({ paths }, context) {
+            // the changed files themselves always have to be updated
+            const updates = new Map(paths)
+
+            const getModulesByFile = (file: string) =>
+              context!.viteGetModulesByFile(file).map((mod) => ({
+                ...mod,
+                // `context.viteGetImporters` aborts the process for some ids
+                importers: new Set(),
+              }))
+
+            for (const [file, type] of paths) {
+              const filename = normalizePath(file)
+              options.value.devServer?.ws.send({
+                type: 'custom',
+                event: 'file-changed',
+                data: { file: filename },
+              })
+              options.value.compiler.invalidateTypeCache?.(filename)
+
+              // Farm only passes the changed paths, so provide the parts of
+              // Vite's `HmrContext` that the shared HMR logic relies on
+              const ctx = {
+                file: filename,
+                modules: getModulesByFile(filename),
+                read: () => fs.promises.readFile(filename, 'utf8'),
+                server: { moduleGraph: { getModulesByFile } },
+              } as unknown as HmrContext
+
+              const affected: ModuleNode[] = []
+              if (typeDepToSFCMap.has(filename)) {
+                affected.push(
+                  ...handleTypeDepChange(typeDepToSFCMap.get(filename)!, ctx),
+                )
+              }
+              if (type !== 'removed' && filter.value(filename)) {
+                try {
+                  const modules = await handleHotUpdate(
+                    ctx,
+                    options.value,
+                    customElementFilter.value(filename),
+                  )
+                  if (modules) affected.push(...modules)
+                } catch {
+                  // Farm aborts the process if this hook throws. Syntax errors
+                  // are reported when the module is transformed again.
+                }
+              }
+
+              for (const { id } of affected) {
+                if (id && !updates.has(id)) updates.set(id, 'updated')
+              }
             }
-            if (typeDepToSFCMap.has(ctx.file)) {
-              handleTypeDepChange(typeDepToSFCMap.get(ctx.file)!, ctx as any)
-            }
-            if (filter.value(ctx.file)) {
-              handleHotUpdate(
-                ctx as any,
-                options.value,
-                customElementFilter.value(ctx.file),
-              )
-            }
+
+            return [...updates]
           },
         },
       },
