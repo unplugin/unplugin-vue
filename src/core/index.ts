@@ -35,6 +35,7 @@ import {
 } from './utils/descriptorCache.ts'
 import { parseVueRequest } from './utils/query.ts'
 import type { Server } from '@farmfe/core'
+import type { Loader } from 'bun'
 import type { PluginContext } from 'rollup'
 import type {
   SFCBlock,
@@ -521,6 +522,15 @@ export const plugin: UnpluginInstance<Options | undefined, false> =
             return [...updates]
           },
         },
+      },
+
+      bun: {
+        // Bun doesn't know preprocessor extensions such as `.scss`, and would
+        // parse the compiled styles as JS
+        loader: (_code, id) =>
+          (parseVueRequest(id).query.type === 'style'
+            ? 'css'
+            : undefined) as Loader,
       },
 
       buildStart() {

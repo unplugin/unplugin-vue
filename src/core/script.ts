@@ -130,7 +130,8 @@ export function canInlineMain(
   }
   if (
     lang === 'ts' &&
-    (options.devServer || ['esbuild', 'rspack', 'rolldown'].includes(framework))
+    (options.devServer ||
+      ['esbuild', 'rspack', 'rolldown', 'bun'].includes(framework))
   ) {
     return true
   }

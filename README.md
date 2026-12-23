@@ -8,7 +8,7 @@ Transform Vue 3 SFC to JavaScript.
 
 ## Features
 
-- ⚡️ Support Vite, Webpack, Vue CLI, Rollup, esbuild and more, powered by [unplugin](https://github.com/unjs/unplugin).
+- ⚡️ Support Vite, Webpack, Vue CLI, Rollup, esbuild, Bun and more, powered by [unplugin](https://github.com/unjs/unplugin).
 - ✨ Support `<script setup>` and macros.
 - 🔥 Hot module replacement (HMR) support for Vite.
 - 🔄 Sync code from [@vitejs/plugin-vue](https://github.com/vitejs/vite-plugin-vue/tree/main/packages/plugin-vue) periodically.
@@ -77,6 +77,22 @@ build({
 <br></details>
 
 <details>
+<summary>Bun</summary><br>
+
+```ts
+import Vue from 'unplugin-vue/bun'
+
+await Bun.build({
+  entrypoints: ['./src/main.ts'],
+  plugins: [Vue()],
+})
+```
+
+Requires Bun 1.2.22 or later.
+
+<br></details>
+
+<details>
 <summary>Webpack</summary><br>
 
 ```js
@@ -123,7 +139,7 @@ export default {
 
 ### Limitations
 
-⚠️ HMR is not supported for Webpack, Vue CLI, and Rspack.
+⚠️ HMR is not supported for Webpack, Vue CLI, Rspack, and Bun.
 
 ## Who is using
 

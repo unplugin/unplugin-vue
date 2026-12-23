@@ -21,12 +21,14 @@
     "vite",
     "webpack",
     "rollup",
-    "esbuild"
+    "esbuild",
+    "bun"
   ],
   "sideEffects": false,
   "exports": {
     ".": "./dist/index.mjs",
     "./api": "./dist/api.mjs",
+    "./bun": "./dist/bun.mjs",
     "./esbuild": "./dist/esbuild.mjs",
     "./farm": "./dist/farm.mjs",
     "./rolldown": "./dist/rolldown.mjs",
@@ -75,6 +77,7 @@
     "@farmfe/core": "^2.0.2",
     "@sxzz/eslint-config": "^9.1.0",
     "@sxzz/test-utils": "^0.5.20",
+    "@types/bun": "^1.5.0",
     "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.1.2",
     "@vitest/ui": "^5.1.2",

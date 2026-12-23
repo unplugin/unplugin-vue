@@ -12,5 +12,6 @@ packages:
 allowBuilds:
   '@parcel/watcher': false
   '@swc/core': false
+  bun: true # links the platform binary
   core-js: false
   esbuild: false
