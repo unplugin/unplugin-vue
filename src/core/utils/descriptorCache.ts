@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { normalizePath } from 'vite'
+import { assertFileLoadingAllowed, type EnvironmentConfig } from './fsServe.ts'
 import type { ResolvedOptions, VueQuery } from '../index.ts'
 import type { CompilerError, SFCDescriptor } from 'vue/compiler-sfc'
 
@@ -12,12 +13,26 @@ export interface SFCParseResult {
 }
 
 export const cache: Map<string, SFCDescriptor> = new Map()
+const noSourceMapCache = new Map<string, SFCDescriptor>()
 // we use a separate descriptor cache for HMR purposes.
 // The main cached descriptors are parsed from SFCs that may have been
 // transformed by other plugins, e.g. vue-macros;
 // The HMR cached descriptors are based on the raw, pre-transform SFCs.
 export const hmrCache: Map<string, SFCDescriptor> = new Map()
 const prevCache = new Map<string, SFCDescriptor | undefined>()
+
+export function getCache(
+  hmr: boolean,
+  sourceMap: boolean,
+): Map<string, SFCDescriptor> {
+  return hmr ? hmrCache : sourceMap ? cache : noSourceMapCache
+}
+
+export function getCachedDescriptors(filename: string): SFCDescriptor[] {
+  return [cache.get(filename), noSourceMapCache.get(filename)].filter(
+    (descriptor) => !!descriptor,
+  )
+}
 
 export function createDescriptor(
   filename: string,
@@ -58,8 +73,7 @@ export function createDescriptor(
     descriptor.id = getHash(normalizedPath + (isProduction ? source : ''))
   }
 
-  descriptor.id = getHash(normalizedPath + (isProduction ? source : ''))
-  ;(hmr ? hmrCache : cache).set(filename, descriptor)
+  getCache(hmr, sourceMap).set(filename, descriptor)
   return { descriptor, errors }
 }
 
@@ -68,9 +82,15 @@ export function getPrevDescriptor(filename: string): SFCDescriptor | undefined {
 }
 
 export function invalidateDescriptor(filename: string, hmr = false): void {
-  const _cache = hmr ? hmrCache : cache
-  const prev = _cache.get(filename)
-  _cache.delete(filename)
+  let prev: SFCDescriptor | undefined
+  if (hmr) {
+    prev = hmrCache.get(filename)
+    hmrCache.delete(filename)
+  } else {
+    prev = getCachedDescriptors(filename)[0]
+    cache.delete(filename)
+    noSourceMapCache.delete(filename)
+  }
   if (prev) {
     prevCache.set(filename, prev)
   }
@@ -83,19 +103,25 @@ export interface ExtendedSFCDescriptor extends SFCDescriptor {
 export function getDescriptor(
   filename: string,
   options: ResolvedOptions,
+  environmentConfig: EnvironmentConfig | undefined,
   createIfNotFound = true,
   hmr = false,
   code?: string,
 ): SFCDescriptor | undefined {
-  const _cache = hmr ? hmrCache : cache
+  const _cache = getCache(hmr, options.sourceMap)
   if (_cache.has(filename)) {
     return _cache.get(filename)!
   }
   if (!createIfNotFound) return
 
+  let source = code
+  if (source === undefined) {
+    assertFileLoadingAllowed(options, environmentConfig, filename)
+    source = fs.readFileSync(filename, 'utf8')
+  }
   const { descriptor, errors } = createDescriptor(
     filename,
-    code ?? fs.readFileSync(filename, 'utf8'),
+    source,
     options,
     hmr,
   )

@@ -52,6 +52,11 @@ function createPlugins(opt: Options & { root: string }) {
     define: {},
     logger: {},
   } as any)
+  // Rollup 5 doesn't match `\0`-prefixed ids against hook filters, so the
+  // export helper would be left external. The handlers check the id as well.
+  for (const hook of [vite.resolveId, vite.load] as any[]) {
+    delete hook.filter
+  }
   return {
     unplugin: Vue(opt),
     vite,

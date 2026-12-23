@@ -5,7 +5,7 @@ import { normalizePath } from 'vite'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import * as compiler from 'vue/compiler-sfc'
 import { plugin } from '../src/core/index.ts'
-import type { CompilationContext, JsPlugin } from '@farmfe/core'
+import type { CompilationContext, JsPlugin, Server } from '@farmfe/core'
 
 const source = `<script setup>
 const msg = 'hello'
@@ -37,6 +37,12 @@ describe('farm updateModules', () => {
         throw new Error(message)
       },
     } as unknown as CompilationContext
+
+    // the HMR descriptor cache is only populated with a dev server
+    await farm.configureServer!({
+      config: { compilation: { output: { publicPath: '/' } }, server: {} },
+      ws: { send() {} },
+    } as unknown as Server)
 
     // populate the descriptor caches
     await farm.transform!.executor(

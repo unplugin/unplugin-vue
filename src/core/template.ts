@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { getResolvedScript, resolveScript } from './script.ts'
+import { getResolvedScript, resolveScriptBlock } from './script.ts'
 import { createError } from './utils/error.ts'
 import { isVaporMode } from './utils/vapor.ts'
 import type { Context, ResolvedOptions } from './index.ts'
@@ -39,7 +39,6 @@ export async function transformTemplateAsModule(
   )
 
   let returnCode = result.code
-  returnCode += `\nexport const multiRoot = ${JSON.stringify(result.multiRoot)}`
   if (
     options.devServer &&
     options.devServer.config.server.hmr !== false &&
@@ -89,7 +88,12 @@ export function compile(
   pluginContext: Context,
   customElement: boolean,
 ): SFCTemplateCompileResults {
-  resolveScript(pluginContext.framework, descriptor, options, customElement)
+  resolveScriptBlock(
+    pluginContext.framework,
+    descriptor,
+    options,
+    customElement,
+  )
   const result = options.compiler.compileTemplate({
     ...resolveTemplateCompilerOptions(descriptor, options, filename)!,
     source: code,
@@ -122,7 +126,7 @@ export function resolveTemplateCompilerOptions(
   if (!block) {
     return
   }
-  const resolvedScript = getResolvedScript(descriptor, options.ssr)
+  const resolvedScript = getResolvedScript(descriptor, options.ssr)?.script
   const hasScoped = descriptor.styles.some((s) => s.scoped)
   const { id, cssVars } = descriptor
 
@@ -221,7 +225,7 @@ export function resolveTemplateCompilerOptions(
 function canReuseAST(version: string | undefined) {
   if (version) {
     const [, minor, patch] = version.split('.').map(Number)
-    if (minor >= 4 && patch >= 3) {
+    if (minor > 4 || (minor === 4 && patch >= 3)) {
       return true
     }
   }

@@ -13,6 +13,7 @@ import {
   normalizePath,
   type HmrContext,
   type ModuleNode,
+  type ResolvedConfig,
   type ViteDevServer,
 } from 'vite'
 import packageJson from '../../package.json' with { type: 'json' }
@@ -21,7 +22,7 @@ import { EXPORT_HELPER_ID, helperCode } from '../core/helper.ts'
 import { transformMain } from '../core/main.ts'
 import {
   clearScriptCache,
-  resolveScript,
+  resolveScriptBlock,
   typeDepToSFCMap,
 } from '../core/script.ts'
 import { transformStyle } from '../core/style.ts'
@@ -33,6 +34,11 @@ import {
   getTempSrcDescriptor,
   type ExtendedSFCDescriptor,
 } from './utils/descriptorCache.ts'
+import { resolveEnvironmentOptions } from './utils/environmentOptions.ts'
+import {
+  assertFileLoadingAllowed,
+  type EnvironmentConfig,
+} from './utils/fsServe.ts'
 import { parseVueRequest } from './utils/query.ts'
 import type { Server } from '@farmfe/core'
 import type { Loader } from 'bun'
@@ -192,6 +198,7 @@ export interface Options {
 export type Context = UnpluginContext &
   UnpluginContextMeta & {
     resolve?: PluginContext['resolve']
+    environmentConfig?: EnvironmentConfig
   }
 
 export type ResolvedOptions = Omit<Options, 'customElement'> &
@@ -210,6 +217,8 @@ export type ResolvedOptions = Omit<Options, 'customElement'> &
   > & {
     /** Vite only */
     devServer?: ViteDevServer
+    /** Only set in Vite */
+    viteConfig?: ResolvedConfig
     devToolsEnabled?: boolean
     cssDevSourcemap: boolean
   }
@@ -230,7 +239,8 @@ function resolveOptions(rawOptions: Options): ResolvedOptions {
     prodHydrationMismatchDetails: false,
     ...rawOptions.features,
     customElement:
-      (rawOptions.features?.customElement || rawOptions.customElement) ??
+      rawOptions.features?.customElement ??
+      rawOptions.customElement ??
       customElementRE,
   }
 
@@ -247,6 +257,12 @@ function resolveOptions(rawOptions: Options): ResolvedOptions {
     inlineTemplate: rawOptions.inlineTemplate ?? true,
     features,
   }
+}
+
+/** The config of the current Vite environment, `undefined` in other bundlers */
+function getEnvironmentConfig(context: unknown): EnvironmentConfig | undefined {
+  return (context as { environment?: { config?: EnvironmentConfig } })
+    .environment?.config
 }
 
 export const plugin: UnpluginInstance<Options | undefined, false> =
@@ -352,11 +368,18 @@ export const plugin: UnpluginInstance<Options | undefined, false> =
         },
 
         configResolved(config) {
+          // `dev.sourcemap` exists in Vite 8.4+
+          const devSourcemap = config.dev?.sourcemap
+          const devSourcemapCss =
+            typeof devSourcemap === 'object' ? devSourcemap.css : devSourcemap
+
           options.value = {
             ...options.value,
             root: config.root,
+            viteConfig: config,
             sourceMap: config.command !== 'build' || !!config.build.sourcemap,
-            cssDevSourcemap: config.css?.devSourcemap ?? false,
+            cssDevSourcemap:
+              devSourcemapCss ?? config.css?.devSourcemap ?? false,
             isProduction: config.isProduction,
             compiler: options.value.compiler || resolveCompiler(config.root),
             devToolsEnabled: !!(
@@ -383,7 +406,14 @@ export const plugin: UnpluginInstance<Options | undefined, false> =
         },
 
         shouldTransformCachedModule({ id }) {
-          return transformCachedModule && !!parseVueRequest(id).query.vue
+          const envConfig = getEnvironmentConfig(this)
+          const shouldTransform =
+            envConfig?.command == null
+              ? transformCachedModule
+              : envConfig.command === 'build' &&
+                !!envConfig.build?.sourcemap &&
+                envConfig.build?.watch != null
+          return shouldTransform && !!parseVueRequest(id).query.vue
         },
 
         configureServer(server) {
@@ -581,18 +611,30 @@ export const plugin: UnpluginInstance<Options | undefined, false> =
         // select corresponding block for sub-part virtual modules
         if (!query.vue) return
 
+        const envConfig = getEnvironmentConfig(this)
+        const envOptions = resolveEnvironmentOptions(options.value, envConfig)
         if (query.src) {
-          return fs.readFileSync(filename, 'utf8')
+          assertFileLoadingAllowed(envOptions, envConfig, filename)
+          try {
+            return fs.readFileSync(filename, 'utf8')
+          } catch (error) {
+            const owner = getSrcDescriptor(filename, query)?.filename
+            const suffix = owner ? ` imported by ${owner}` : ''
+            throw new Error(
+              `Failed to load ${query.type || 'block'} src "${filename}"${suffix}: ${error instanceof Error ? error.message : String(error)}`,
+              { cause: error },
+            )
+          }
         }
-        const descriptor = getDescriptor(filename, options.value)!
+        const descriptor = getDescriptor(filename, envOptions, envConfig)!
         let block: SFCBlock | null | undefined
         switch (query.type) {
           case 'script': {
             // handle <script> + <script setup> merge via compileScript()
-            block = resolveScript(
+            block = resolveScriptBlock(
               meta.framework,
               descriptor,
-              options.value,
+              envOptions,
               customElementFilter.value(filename),
             )
 
@@ -616,7 +658,7 @@ export const plugin: UnpluginInstance<Options | undefined, false> =
         if (block) {
           return {
             code: block.content,
-            map: block.map as any,
+            map: (envOptions.sourceMap ? block.map : undefined) as any,
           }
         }
       },
@@ -632,8 +674,11 @@ export const plugin: UnpluginInstance<Options | undefined, false> =
       transform(code, id) {
         const { filename, query } = parseVueRequest(id)
 
+        const envConfig = getEnvironmentConfig(this)
+        const envOptions = resolveEnvironmentOptions(options.value, envConfig)
         const context: Context = {
           ...meta,
+          environmentConfig: envConfig,
           error: this.error.bind(this),
           warn: this.warn.bind(this),
           // @ts-expect-error resolve may not exist on this
@@ -645,7 +690,7 @@ export const plugin: UnpluginInstance<Options | undefined, false> =
           const descriptor: ExtendedSFCDescriptor = query.src
             ? getSrcDescriptor(filename, query) ||
               getTempSrcDescriptor(filename, query)
-            : getDescriptor(filename, options.value)!
+            : getDescriptor(filename, envOptions, envConfig)!
 
           if (query.src) {
             this.addWatchFile(filename)
@@ -656,7 +701,7 @@ export const plugin: UnpluginInstance<Options | undefined, false> =
               code,
               filename,
               descriptor,
-              options.value,
+              envOptions,
               context,
               customElementFilter.value(filename),
             )
@@ -665,7 +710,7 @@ export const plugin: UnpluginInstance<Options | undefined, false> =
               code,
               descriptor,
               Number(query.index || 0),
-              options.value,
+              envOptions,
               this,
               filename,
             )
@@ -675,7 +720,7 @@ export const plugin: UnpluginInstance<Options | undefined, false> =
           return transformMain(
             code,
             filename,
-            options.value,
+            envOptions,
             context,
             customElementFilter.value(filename),
           )

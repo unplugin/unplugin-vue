@@ -1,37 +1,53 @@
 import { resolveTemplateCompilerOptions } from './template.ts'
-import { cache as descriptorCache } from './utils/descriptorCache.ts'
+import { getCachedDescriptors } from './utils/descriptorCache.ts'
 import { isVaporMode } from './utils/vapor.ts'
 import type { ResolvedOptions } from './index.ts'
 import type { UnpluginContextMeta } from 'unplugin'
-import type { SFCDescriptor, SFCScriptBlock } from 'vue/compiler-sfc'
+import type {
+  CompilerError,
+  CompilerOptions,
+  SFCDescriptor,
+  SFCScriptBlock,
+  SFCTemplateCompileOptions,
+} from 'vue/compiler-sfc'
+
+export interface TemplateWarning {
+  message: string
+  loc?: CompilerError['loc']
+  source: string
+}
+
+export interface ResolvedScript {
+  script: SFCScriptBlock
+  warnings: TemplateWarning[]
+}
 
 // ssr and non ssr builds would output different script content
-let clientCache = new WeakMap<SFCDescriptor, SFCScriptBlock | null>()
-let ssrCache = new WeakMap<SFCDescriptor, SFCScriptBlock | null>()
+let clientCache = new WeakMap<SFCDescriptor, ResolvedScript>()
+let ssrCache = new WeakMap<SFCDescriptor, ResolvedScript>()
 
 export const typeDepToSFCMap: Map<string, Set<string>> = new Map()
 
 export function invalidateScript(filename: string): void {
-  const desc = descriptorCache.get(filename)
-  if (!desc) return
-
-  clientCache.delete(desc)
-  ssrCache.delete(desc)
+  for (const desc of getCachedDescriptors(filename)) {
+    clientCache.delete(desc)
+    ssrCache.delete(desc)
+  }
 }
 
 export function getResolvedScript(
   descriptor: SFCDescriptor,
   ssr: boolean,
-): SFCScriptBlock | null | undefined {
+): ResolvedScript | undefined {
   return (ssr ? ssrCache : clientCache).get(descriptor)
 }
 
 export function setResolvedScript(
   descriptor: SFCDescriptor,
-  script: SFCScriptBlock,
+  resolved: ResolvedScript,
   ssr: boolean,
 ): void {
-  ;(ssr ? ssrCache : clientCache).set(descriptor, script)
+  ;(ssr ? ssrCache : clientCache).set(descriptor, resolved)
 }
 
 export function clearScriptCache(): void {
@@ -57,12 +73,25 @@ export function isUseInlineTemplate(
 
 export const scriptIdentifier = `_sfc_main`
 
-export function resolveScript(
+export function resolveScriptBlock(
   framework: UnpluginContextMeta['framework'],
   descriptor: SFCDescriptor,
   options: ResolvedOptions,
   customElement: boolean,
 ): SFCScriptBlock | null {
+  const resolved = resolveScript(framework, descriptor, options, customElement)
+  if (resolved && 'error' in resolved) {
+    throw resolved.error
+  }
+  return resolved?.script ?? null
+}
+
+export function resolveScript(
+  framework: UnpluginContextMeta['framework'],
+  descriptor: SFCDescriptor,
+  options: ResolvedOptions,
+  customElement: boolean,
+): ResolvedScript | { error: unknown; warnings: TemplateWarning[] } | null {
   if (!descriptor.script && !descriptor.scriptSetup) {
     return null
   }
@@ -73,34 +102,50 @@ export function resolveScript(
     return cached
   }
 
-  const resolved: SFCScriptBlock = options.compiler.compileScript(descriptor, {
-    ...options.script,
-    id: descriptor.id,
-    isProd: options.isProduction,
-    inlineTemplate: isUseInlineTemplate(descriptor, options),
-    templateOptions: resolveTemplateCompilerOptions(
+  const warnings: TemplateWarning[] = []
+  let script: SFCScriptBlock
+  try {
+    const inlineTemplate = isUseInlineTemplate(descriptor, options)
+    let templateOptions = resolveTemplateCompilerOptions(
       descriptor,
       options,
       descriptor.filename,
-    ),
-    sourceMap: options.sourceMap,
-    genDefaultAs: canInlineMain(framework, descriptor, options)
-      ? scriptIdentifier
-      : undefined,
-    customElement,
-    vapor: isVaporMode(descriptor, options),
-    propsDestructure:
-      options.features.propsDestructure ?? options.script?.propsDestructure,
-  })
+    )
+    if (inlineTemplate && templateOptions) {
+      templateOptions = withTemplateWarnings(
+        templateOptions,
+        descriptor,
+        warnings,
+      )
+    }
 
-  if (!options.isProduction && resolved?.deps) {
+    script = options.compiler.compileScript(descriptor, {
+      ...options.script,
+      id: descriptor.id,
+      isProd: options.isProduction,
+      inlineTemplate,
+      templateOptions,
+      sourceMap: options.sourceMap,
+      genDefaultAs: canInlineMain(framework, descriptor, options)
+        ? scriptIdentifier
+        : undefined,
+      customElement,
+      vapor: !!descriptor.scriptSetup && isVaporMode(descriptor, options),
+      propsDestructure:
+        options.features.propsDestructure ?? options.script?.propsDestructure,
+    })
+  } catch (error) {
+    return { error, warnings }
+  }
+
+  if (!options.isProduction && script?.deps) {
     for (const [key, sfcs] of typeDepToSFCMap) {
-      if (sfcs.has(descriptor.filename) && !resolved.deps.includes(key)) {
+      if (sfcs.has(descriptor.filename) && !script.deps.includes(key)) {
         sfcs.delete(descriptor.filename)
       }
     }
 
-    for (const dep of resolved.deps) {
+    for (const dep of script.deps) {
       const existingSet = typeDepToSFCMap.get(dep)
       if (existingSet) {
         existingSet.add(descriptor.filename)
@@ -110,8 +155,40 @@ export function resolveScript(
     }
   }
 
+  const resolved: ResolvedScript = { script, warnings }
   setResolvedScript(descriptor, resolved, ssr)
   return resolved
+}
+
+type NodeTransform = NonNullable<CompilerOptions['nodeTransforms']>[number]
+
+// compileScript() does not expose warnings from the inline template compile
+function withTemplateWarnings(
+  templateOptions: Omit<SFCTemplateCompileOptions, 'source'>,
+  descriptor: SFCDescriptor,
+  warnings: TemplateWarning[],
+): Omit<SFCTemplateCompileOptions, 'source'> {
+  const collectWarnings: NodeTransform = (node, context) => {
+    if (node !== context.root) return
+    const source = context.root.source || descriptor.template!.content
+    context.onWarn = ({ message, loc }) => {
+      warnings.push({
+        message,
+        source,
+        loc: loc && { ...loc, start: { ...loc.start }, end: { ...loc.end } },
+      })
+    }
+  }
+  return {
+    ...templateOptions,
+    compilerOptions: {
+      ...templateOptions.compilerOptions,
+      nodeTransforms: [
+        collectWarnings,
+        ...(templateOptions.compilerOptions?.nodeTransforms || []),
+      ],
+    },
+  }
 }
 
 // If the script is js/ts and has no external src, it can be directly placed

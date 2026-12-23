@@ -11,7 +11,7 @@ import {
   TraceMap,
   type EncodedSourceMap as TraceEncodedSourceMap,
 } from '@jridgewell/trace-mapping'
-import { normalizePath, transformWithOxc } from 'vite'
+import { normalizePath, transformWithOxc, type OxcOptions } from 'vite'
 import { isEqualBlock, isOnlyTemplateChanged } from './handleHotUpdate.ts'
 import { EXPORT_HELPER_ID } from './helper.ts'
 import {
@@ -19,6 +19,7 @@ import {
   isUseInlineTemplate,
   resolveScript,
   scriptIdentifier,
+  type TemplateWarning,
 } from './script.ts'
 import { transformTemplateInMain, tsLangRE } from './template.ts'
 import {
@@ -31,7 +32,13 @@ import { createError } from './utils/error.ts'
 import { isVaporMode } from './utils/vapor.ts'
 import type { Context, ResolvedOptions } from './index.ts'
 import type { RawSourceMap } from 'source-map-js'
-import type { SFCBlock, SFCDescriptor } from 'vue/compiler-sfc'
+import type { UnpluginMessage } from 'unplugin'
+import type {
+  CompilerError,
+  SFCBlock,
+  SFCDescriptor,
+  SFCScriptBlock,
+} from 'vue/compiler-sfc'
 
 const emptyScriptLangRE =
   /<script[^>]*\slang\s*=\s*["']?(tsx?)\b[^>]*?(?:\/>|>\s*<\/script\s*>)/
@@ -50,11 +57,14 @@ export async function transformMain(
   const prevDescriptor = getPrevDescriptor(filename)
   const { descriptor, errors } = createDescriptor(filename, code, options)
 
-  if (fs.existsSync(filename)) {
+  // only when a dev server exists: `hmrCache` is read by handleHotUpdate() alone,
+  // which never runs on a build, and both caches live until the process exits
+  if (devServer && fs.existsSync(filename)) {
     // populate descriptor cache for HMR if it's not set yet
     getDescriptor(
       filename,
       options,
+      pluginContext.environmentConfig,
       true,
       true,
       // for vue files, create descriptor from fs read to be consistent with
@@ -75,36 +85,41 @@ export async function transformMain(
   // feature information
   const attachedProps: [string, string][] = []
   const hasScoped = descriptor.styles.some((s) => s.scoped)
-  const isTemplateOnlyVapor =
-    !descriptor.script &&
-    !descriptor.scriptSetup &&
-    isVaporMode(descriptor, options)
 
   // script
+  const resolved = resolveScript(
+    pluginContext.framework,
+    descriptor,
+    options,
+    customElement,
+  )
+  if (resolved) {
+    for (const warning of resolved.warnings) {
+      pluginContext.warn(formatTemplateWarning(warning, descriptor, options))
+    }
+    if ('error' in resolved) {
+      const error = resolved.error as CompilerError | undefined
+      if (error?.loc?.start) {
+        pluginContext.error(createError(descriptor.filename, error))
+      }
+      throw error
+    }
+  }
   const { code: scriptCode, map: scriptMap } = await genScriptCode(
     descriptor,
     options,
     pluginContext,
-    customElement,
+    resolved?.script,
   )
 
   // template
   const hasTemplateImport =
     descriptor.template && !isUseInlineTemplate(descriptor, options)
-  const isTemplateInlined =
-    !!descriptor.template &&
-    (!descriptor.template.lang || descriptor.template.lang === 'html') &&
-    !descriptor.template.src
 
   let templateCode = ''
   let templateMap: RawSourceMap | undefined
-  let templateMultiRoot: boolean | undefined
   if (hasTemplateImport) {
-    ;({
-      code: templateCode,
-      map: templateMap,
-      multiRoot: templateMultiRoot,
-    } = await genTemplateCode(
+    ;({ code: templateCode, map: templateMap } = await genTemplateCode(
       descriptor,
       options,
       pluginContext,
@@ -139,11 +154,6 @@ export async function transformMain(
   const output: string[] = [
     scriptCode,
     templateCode,
-    isTemplateOnlyVapor
-      ? `${scriptIdentifier}.__multiRoot = ${
-          isTemplateInlined ? templateMultiRoot : '_sfc_multiRoot'
-        }`
-      : '',
     stylesCode,
     customBlocksCode,
   ]
@@ -290,23 +300,28 @@ export async function transformMain(
     // applies to the code generated from the template
     emptyScriptLangRE.exec(code)?.[1]
 
-  if (
-    lang &&
-    tsLangRE.test(lang) &&
-    !descriptor.script?.src // only normal script can have src
-  ) {
+  if (lang && tsLangRE.test(lang)) {
+    const oxcOptions: OxcOptions = { ...options.devServer?.config.oxc }
+    // #798 React Fast Refresh can be enabled globally (e.g. by
+    // `@vitejs/plugin-react`), but must never be applied to Vue SFCs.
+    // `jsx` can also be the string `'preserve'`, which has nothing to disable.
+    if (typeof oxcOptions.jsx === 'object') {
+      oxcOptions.jsx = { ...oxcOptions.jsx, refresh: false }
+    }
     const { code, map } = await transformWithOxc(
       resolvedCode,
       filename,
       {
         // #430 support decorators in .vue file
         // target can be overridden by oxc config target
-        // @ts-ignore Rolldown-specific
-        ...options.devServer?.config.oxc,
+        ...oxcOptions,
         lang: 'ts',
         sourcemap: options.sourceMap,
       },
       resolvedMap,
+      // so that the `tsconfig` option of Vite is respected
+      options.viteConfig,
+      options.viteConfig && options.devServer?.watcher,
     )
     resolvedCode = code
     resolvedMap = resolvedMap ? (map as any) : resolvedMap
@@ -333,30 +348,21 @@ async function genTemplateCode(
 ): Promise<{
   code: string
   map?: RawSourceMap
-  multiRoot?: boolean
 }> {
   const template = descriptor.template!
   const hasScoped = descriptor.styles.some((style) => style.scoped)
-  const needsMultiRoot =
-    !descriptor.script &&
-    !descriptor.scriptSetup &&
-    isVaporMode(descriptor, options)
 
   // If the template is not using pre-processor AND is not using external src,
   // compile and inline it directly in the main module. When served in vite this
   // saves an extra request per SFC which can improve load performance.
   if ((!template.lang || template.lang === 'html') && !template.src) {
-    const result = transformTemplateInMain(
+    return transformTemplateInMain(
       template.content,
       descriptor,
       options,
       pluginContext,
       customElement,
     )
-    return {
-      ...result,
-      multiRoot: needsMultiRoot ? result.multiRoot : undefined,
-    }
   } else {
     if (template.src) {
       await linkSrcToDescriptor(
@@ -378,19 +384,52 @@ async function genTemplateCode(
     const request = JSON.stringify(src + query)
     const renderFnName = options.ssr ? 'ssrRender' : 'render'
     return {
-      code: `import { ${renderFnName} as _sfc_${renderFnName}${
-        needsMultiRoot ? ', multiRoot as _sfc_multiRoot' : ''
-      } } from ${request}`,
+      code: `import { ${renderFnName} as _sfc_${renderFnName} } from ${request}`,
       map: undefined,
     }
   }
+}
+
+function formatTemplateWarning(
+  { message, loc, source }: TemplateWarning,
+  descriptor: SFCDescriptor,
+  options: ResolvedOptions,
+): UnpluginMessage {
+  const id = descriptor.filename
+  const log: UnpluginMessage = { id, message }
+  if (loc) {
+    const { start, end } = loc
+    const templateStart =
+      source === descriptor.template?.content
+        ? descriptor.template.loc.start
+        : undefined
+    const offset = templateStart?.offset ?? 0
+    // Include the code frame in the message so Vite displays it during builds.
+    log.message += `\n${options.compiler.generateCodeFrame(
+      templateStart ? descriptor.source : source,
+      offset + start.offset,
+      offset + end.offset,
+    )}`
+
+    if (source === descriptor.source) {
+      log.loc = { file: id, line: start.line, column: start.column - 1 }
+    } else if (templateStart) {
+      log.loc = {
+        file: id,
+        line: templateStart.line + start.line - 1,
+        column:
+          start.column - 1 + (start.line === 1 ? templateStart.column - 1 : 0),
+      }
+    }
+  }
+  return log
 }
 
 async function genScriptCode(
   descriptor: SFCDescriptor,
   options: ResolvedOptions,
   pluginContext: Context,
-  customElement: boolean,
+  script: SFCScriptBlock | undefined,
 ): Promise<{
   code: string
   map: RawSourceMap | undefined
@@ -399,12 +438,6 @@ async function genScriptCode(
   let scriptCode = `const ${scriptIdentifier} = { ${vaporFlag} }`
   let map: RawSourceMap | undefined
 
-  const script = resolveScript(
-    pluginContext.framework,
-    descriptor,
-    options,
-    customElement,
-  )
   if (script) {
     // If the script is js/ts and has no external src, it can be directly placed
     // in the main module.

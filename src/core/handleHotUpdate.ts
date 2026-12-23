@@ -3,12 +3,12 @@ import { isCSSRequest, type HmrContext, type ModuleNode } from 'vite'
 import {
   getResolvedScript,
   invalidateScript,
-  resolveScript,
+  resolveScriptBlock,
   setResolvedScript,
 } from './script.ts'
 import {
-  cache,
   createDescriptor,
+  getCache,
   getDescriptor,
   invalidateDescriptor,
 } from './utils/descriptorCache.ts'
@@ -32,7 +32,14 @@ export async function handleHotUpdate(
   customElement: boolean,
   typeDepModules?: ModuleNode[],
 ): Promise<ModuleNode[] | undefined> {
-  const prevDescriptor = getDescriptor(file, options, false, true)
+  const prevDescriptor = getDescriptor(
+    file,
+    options,
+    // only available in Vite
+    options.devServer?.environments?.client.config,
+    false,
+    true,
+  )
   if (!prevDescriptor) {
     // file hasn't been requested yet (e.g. async component)
     return
@@ -50,8 +57,13 @@ export async function handleHotUpdate(
   const mainModule = getMainModule(jsModules)
   const templateModule = jsModules.find((m) => templateTypeRE.test(m.url))
 
-  // trigger resolveScript for descriptor so that we'll have the AST ready
-  resolveScript('vite', descriptor, { ...options, ssr: false }, customElement)
+  // Compile the next script before comparing its AST.
+  resolveScriptBlock(
+    'vite',
+    descriptor,
+    { ...options, ssr: false },
+    customElement,
+  )
   const scriptChanged = hasScriptChanged(prevDescriptor, descriptor)
   if (scriptChanged) {
     affectedModules.add(getScriptModule(jsModules) || mainModule)
@@ -141,6 +153,13 @@ export async function handleHotUpdate(
   }
 
   const updateType = []
+  // Record script changes too, so that the descriptor is invalidated and the
+  // next transform compares against it. Otherwise `prevCache` keeps a stale
+  // baseline from the last template/style update, and reverting the script
+  // back to that content is wrongly treated as template-only (rerender).
+  if (scriptChanged) {
+    updateType.push(`script`)
+  }
   if (needRerender) {
     updateType.push(`template`)
     // template is inlined into main, add main module instead
@@ -169,7 +188,7 @@ export async function handleHotUpdate(
       // To fix that we need to provide the descriptor we parsed here in the
       // main cache. This assumes no other plugin is applying pre-transform to
       // the file type - not impossible, but should be extremely unlikely.
-      cache.set(file, descriptor)
+      getCache(false, options.sourceMap).set(file, descriptor)
     }
     debug(`[vue:update(${updateType.join('&')})] ${file}`)
   }
@@ -298,8 +317,8 @@ function hasScriptChanged(prev: SFCDescriptor, next: SFCDescriptor): boolean {
 
   // check for scriptAst/scriptSetupAst changes
   // note that the next ast is not available yet, so we need to trigger parsing
-  const prevScript = getResolvedScript(prev, false)
-  const nextScript = getResolvedScript(next, false)
+  const prevScript = getResolvedScript(prev, false)?.script
+  const nextScript = getResolvedScript(next, false)?.script
 
   if (
     !isEqualBlock(prev.script, next.script) &&
@@ -318,9 +337,8 @@ function hasScriptChanged(prev: SFCDescriptor, next: SFCDescriptor): boolean {
   // <script setup lang="ts"> prunes non-unused imports
   // the imports pruning depends on template, so script may need to re-compile
   // based on template changes
-  const prevResolvedScript = getResolvedScript(prev, false)
   // this is only available in vue@^3.2.23
-  const prevImports = prevResolvedScript?.imports
+  const prevImports = prevScript?.imports
   if (prevImports) {
     return !next.template || next.shouldForceReload(prevImports)
   }
