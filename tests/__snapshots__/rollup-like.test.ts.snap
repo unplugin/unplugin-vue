@@ -21,7 +21,7 @@ function _sfc_render(_ctx, _cache, $props, $setup, $data, $options) {
     createElementVNode("h1", null, "Hello World", -1 /* CACHED */)
   ]))]))
 }
-var basic = /*#__PURE__*/_export_sfc(_sfc_main, [['render',_sfc_render],['__file',"#FILE#"]]);
+var basic = /*#__PURE__*/_export_sfc(_sfc_main, [['render',_sfc_render],['__file',"tests/fixtures/basic.vue"]]);
 
 export { basic as default };
 "
@@ -111,7 +111,7 @@ return __returned__
 }
 
 };
-var reactivityTransform = /*#__PURE__*/_export_sfc(_sfc_main, [['__file',"#FILE#"]]);
+var reactivityTransform = /*#__PURE__*/_export_sfc(_sfc_main, [['__file',"tests/fixtures/reactivity-transform.vue"]]);
 
 export { reactivityTransform as default };
 "
@@ -174,7 +174,7 @@ function _sfc_render(_ctx, _cache, $props, $setup, $data, $options) {
     createElementVNode("h1", null, "Hello World", -1 /* CACHED */)
   ]))]))
 }
-var scriptSetup = /*#__PURE__*/_export_sfc(_sfc_main, [['render',_sfc_render],['__file',"#FILE#"]]);
+var scriptSetup = /*#__PURE__*/_export_sfc(_sfc_main, [['render',_sfc_render],['__file',"tests/fixtures/script-setup.vue"]]);
 
 export { scriptSetup as default };
 "
@@ -256,7 +256,7 @@ function _sfc_render(_ctx, _cache, $props, $setup, $data, $options) {
 		/* CACHED */
 	)])]);
 }
-var scriptSetupTs = /*#__PURE__*/ _export_sfc(_sfc_main, [["render", _sfc_render], ["__file", "#FILE#"]]);
+var scriptSetupTs = /*#__PURE__*/ _export_sfc(_sfc_main, [["render", _sfc_render], ["__file", "tests/fixtures/script-setup-ts.vue"]]);
 
 export { scriptSetupTs as default };
 "
@@ -328,7 +328,7 @@ var _export_sfc = (sfc, props) => {
   return target;
 };
 
-var sfcSrc = /*#__PURE__*/_export_sfc(_sfc_main, [['render',render],['__file',"#FILE#"]]);
+var sfcSrc = /*#__PURE__*/_export_sfc(_sfc_main, [['render',render],['__file',"tests/fixtures/sfc-src.vue"]]);
 
 export { sfcSrc as default };
 "
@@ -413,7 +413,7 @@ var _export_sfc = (sfc, props) => {
   return target;
 };
 
-var typescript = /*#__PURE__*/ _export_sfc(_sfc_main, [["__file", "#FILE#"]]);
+var typescript = /*#__PURE__*/ _export_sfc(_sfc_main, [["__file", "tests/fixtures/typescript.vue"]]);
 
 export { typescript as default };
 "

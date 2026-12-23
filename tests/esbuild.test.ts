@@ -25,11 +25,7 @@ describe('esbuild', async () => {
         write: false,
       })
       const codes = result.outputFiles.map((file) => file.text).join('\n')
-      expect(
-        codes
-          .replaceAll(JSON.stringify(id), '"#FILE#"')
-          .replaceAll('\0', '[NULL]'),
-      ).toMatchSnapshot()
+      expect(codes.replaceAll('\0', '[NULL]')).toMatchSnapshot()
     },
     {
       params: [['isProduction', [true, false]]],
