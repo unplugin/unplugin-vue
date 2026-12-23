@@ -7,12 +7,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [plugin, plugin-no-dedupe, no-plugin, no-plugin-dedupe]
+        pm: [npm, pnpm]
+        version: [2.0.0-nightly-20250411141103, 2.0.0, 2.0.1, 2.0.2]
     steps:
       - uses: sxzz/workflows/setup-js@main
-      - run: pnpm build
-      - run: node debug.mjs ${{ matrix.variant }}
-        working-directory: examples/farm
+      - run: node .github/repro.mjs ${{ matrix.pm }} ${{ matrix.version }}
   vitest:
     runs-on: windows-latest
     steps:

@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -9,8 +10,14 @@ import type { Options } from '../src/api.ts'
 
 let root: string
 
+async function createTempDir() {
+  const dir = await mkdtemp(path.join(tmpdir(), 'unplugin-vue-'))
+  // expand symlinks and Windows short paths (e.g. `RUNNER~1`)
+  return normalizePath(realpathSync.native(dir))
+}
+
 beforeEach(async () => {
-  root = normalizePath(await mkdtemp(path.join(tmpdir(), 'unplugin-vue-')))
+  root = await createTempDir()
 })
 afterEach(async () => {
   vi.unstubAllEnvs()
@@ -127,9 +134,7 @@ const a = 1
 })
 
 test('dev server denies files outside of `server.fs.allow`', async () => {
-  const outside = normalizePath(
-    await mkdtemp(path.join(tmpdir(), 'unplugin-vue-outside-')),
-  )
+  const outside = await createTempDir()
   const file = path.posix.join(outside, 'Secret.vue')
   await writeFile(file, '<template>secret</template>')
   await writeFile(
