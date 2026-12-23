@@ -13,4 +13,15 @@ jobs:
   unit-test:
     uses: sxzz/workflows/.github/workflows/unit-test.yml@main
     with:
+      os-matrix: '"ubuntu-latest"'
       test: pnpm run -r --parallel build && pnpm test
+
+  # Farm 2 can't resolve dependencies linked by pnpm on Windows, so its example
+  # is skipped there. Merge this job back once it's fixed:
+  # https://github.com/farm-fe/farm/issues/2412
+  unit-test-windows:
+    uses: sxzz/workflows/.github/workflows/unit-test.yml@main
+    with:
+      skip-lint: true
+      os-matrix: '"windows-latest"'
+      test: pnpm run -r --parallel --filter '!farm-vue' build && pnpm test
