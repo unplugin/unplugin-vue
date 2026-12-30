@@ -20,7 +20,7 @@
     "swc-loader": "^0.2.7",
     "unplugin-vue": "workspace:*",
     "webpack": "^5.114.2",
-    "webpack-cli": "^7.3.3",
+    "webpack-cli": "^8.0.0",
     "webpack-dev-server": "^6.4.1"
   }
 }
